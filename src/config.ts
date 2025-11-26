@@ -62,5 +62,6 @@ export async function saveConfig(config: Partial<VgConfig>, cwd: string = proces
 }
 
 export function isInitialized(cwd: string = process.cwd()): boolean {
-  return existsSync(getVgDir(cwd));
+  // Check for both .vg directory and config.json (created during init)
+  return existsSync(getConfigPath(cwd));
 }

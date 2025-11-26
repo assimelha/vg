@@ -261,6 +261,14 @@ program
   .option("--model <model>", "Embedding model to use")
   .action(async (options) => {
     const cwd = process.cwd();
+
+    // Check if vg is initialized
+    if (!isInitialized(cwd)) {
+      console.error(formatError("vg is not initialized in this directory."));
+      console.error(chalk.dim("\nRun 'vg init' first to set up vg."));
+      process.exit(1);
+    }
+
     const config = await loadConfig(cwd);
 
     if (options.backend) {
@@ -282,12 +290,6 @@ program
       }
 
       spinner.succeed(`Connected to ${detection.backend} (model: ${detection.model})`);
-
-      // Ensure .vg directory exists
-      const vgDir = getVgDir(cwd);
-      if (!existsSync(vgDir)) {
-        mkdirSync(vgDir, { recursive: true });
-      }
 
       // Get embedding dimensions from a test embedding
       spinner.start("Detecting embedding dimensions...");
