@@ -257,6 +257,7 @@ program
   .option("-f, --force", "Force full reindex", false)
   .option("-i, --include <patterns>", "Only index files matching patterns (comma-separated globs)")
   .option("-e, --exclude <patterns>", "Exclude files matching patterns (comma-separated globs)")
+  .option("--dry-run", "Show what would be indexed without actually indexing", false)
   .option("--backend <backend>", "Force backend (ollama|lmstudio)")
   .option("--model <model>", "Embedding model to use")
   .action(async (options) => {
@@ -276,6 +277,114 @@ program
     }
     if (options.model) {
       config.model = options.model;
+    }
+
+    const includePatterns = options.include ? options.include.split(",").map((p: string) => p.trim()) : undefined;
+    const excludePatterns = options.exclude ? options.exclude.split(",").map((p: string) => p.trim()) : undefined;
+
+    // Handle dry-run mode
+    if (options.dryRun) {
+      const { FileWalker } = await import("./indexer/walker");
+      const { getInstalledGrammars, AVAILABLE_GRAMMARS } = await import("./indexer/grammars");
+      const spinner = ora("Scanning files...").start();
+
+      try {
+        const walker = new FileWalker(cwd, {
+          include: includePatterns,
+          exclude: excludePatterns,
+        });
+        await walker.loadGitignore();
+        await walker.loadVgignore();
+        const files = await walker.collectFiles();
+
+        spinner.succeed(`Found ${files.length} files to index`);
+
+        // Group by extension
+        const byExt: Record<string, string[]> = {};
+        for (const file of files) {
+          const ext = file.relativePath.slice(file.relativePath.lastIndexOf(".")) || "(no ext)";
+          if (!byExt[ext]) byExt[ext] = [];
+          byExt[ext].push(file.relativePath);
+        }
+
+        console.log("");
+        console.log(chalk.bold("Files by type:"));
+        const sortedExts = Object.entries(byExt).sort((a, b) => b[1].length - a[1].length);
+        for (const [ext, extFiles] of sortedExts) {
+          console.log(`  ${chalk.dim(ext.padEnd(10))} ${extFiles.length} files`);
+        }
+
+        // Check which grammars are needed vs installed
+        const extToLang: Record<string, string> = {
+          ".ts": "typescript",
+          ".tsx": "tsx",
+          ".js": "javascript",
+          ".jsx": "javascript",
+          ".mjs": "javascript",
+          ".py": "python",
+          ".rs": "rust",
+          ".go": "go",
+          ".ex": "elixir",
+          ".exs": "elixir",
+          ".rb": "ruby",
+          ".java": "java",
+          ".kt": "kotlin",
+          ".swift": "swift",
+          ".c": "c",
+          ".h": "c",
+          ".cpp": "cpp",
+          ".cc": "cpp",
+          ".cxx": "cpp",
+          ".hpp": "cpp",
+        };
+
+        const neededLangs = new Set<string>();
+        for (const ext of Object.keys(byExt)) {
+          const lang = extToLang[ext];
+          if (lang && AVAILABLE_GRAMMARS[lang]) {
+            neededLangs.add(lang);
+          }
+        }
+
+        const installedGrammars = new Set(getInstalledGrammars(cwd));
+        const missingGrammars = [...neededLangs].filter(lang => !installedGrammars.has(lang));
+
+        if (missingGrammars.length > 0) {
+          console.log("");
+          console.log(chalk.bold("Grammars to download:"));
+          for (const lang of missingGrammars) {
+            console.log(`  ${chalk.yellow("↓")} ${lang}`);
+          }
+        }
+
+        if (neededLangs.size > 0) {
+          const installed = [...neededLangs].filter(lang => installedGrammars.has(lang));
+          if (installed.length > 0) {
+            console.log("");
+            console.log(chalk.bold("Grammars installed:"));
+            for (const lang of installed) {
+              console.log(`  ${chalk.green("✓")} ${lang}`);
+            }
+          }
+        }
+
+        console.log("");
+        console.log(chalk.bold("Files:"));
+        for (const file of files.slice(0, 50)) {
+          console.log(`  ${chalk.dim(file.relativePath)}`);
+        }
+        if (files.length > 50) {
+          console.log(chalk.dim(`  ... and ${files.length - 50} more`));
+        }
+
+        console.log("");
+        console.log(chalk.dim("Run without --dry-run to index these files."));
+      } catch (error) {
+        spinner.fail("Scan failed");
+        console.error(formatError((error as Error).message));
+        process.exit(1);
+      }
+      return;
     }
 
     const spinner = ora("Connecting to embedding backend...").start();
@@ -315,9 +424,6 @@ program
       }
 
       await store.ensureTable(dimensions);
-
-      const includePatterns = options.include ? options.include.split(",").map((p: string) => p.trim()) : undefined;
-      const excludePatterns = options.exclude ? options.exclude.split(",").map((p: string) => p.trim()) : undefined;
 
       const syncer = new IndexSyncer(store, detection.client, cwd, {
         include: includePatterns,

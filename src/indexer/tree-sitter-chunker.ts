@@ -5,9 +5,10 @@
 
 import { Parser, Language } from "web-tree-sitter";
 import { join, dirname } from "path";
-import { existsSync } from "fs";
+import { existsSync, mkdirSync } from "fs";
 import type { ChunkType } from "../db/schema";
 import type { Chunk } from "./chunker";
+import { AVAILABLE_GRAMMARS, getGrammarsPath } from "./grammars";
 
 // Language configuration for node types
 interface LanguageConfig {
@@ -93,6 +94,54 @@ let parserInitialized = false;
 let treeSitterParser: Parser | null = null;
 const loadedLanguages: Map<string, Language> = new Map();
 
+// Track which grammars we've already tried to download (to avoid repeated attempts)
+const downloadAttempted: Set<string> = new Set();
+
+// Grammar download URLs
+const GRAMMAR_BASE_URL = "https://unpkg.com/tree-sitter-wasms@latest/out";
+const CORE_WASM_URL = "https://unpkg.com/web-tree-sitter@latest/tree-sitter.wasm";
+
+/**
+ * Download a single grammar file on-demand
+ */
+async function downloadGrammarOnDemand(langName: string, grammarsDir: string): Promise<boolean> {
+  const grammarInfo = AVAILABLE_GRAMMARS[langName];
+  if (!grammarInfo) return false;
+
+  // Create grammars directory if needed
+  if (!existsSync(grammarsDir)) {
+    mkdirSync(grammarsDir, { recursive: true });
+  }
+
+  // Download core tree-sitter.wasm if needed
+  const coreWasmPath = join(grammarsDir, "tree-sitter.wasm");
+  if (!existsSync(coreWasmPath)) {
+    try {
+      const response = await fetch(CORE_WASM_URL);
+      if (!response.ok) return false;
+      const buffer = await response.arrayBuffer();
+      await Bun.write(coreWasmPath, buffer);
+    } catch {
+      return false;
+    }
+  }
+
+  // Download language grammar
+  const localPath = join(grammarsDir, grammarInfo.localName);
+  if (existsSync(localPath)) return true;
+
+  const url = `${GRAMMAR_BASE_URL}/${grammarInfo.remoteName}`;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return false;
+    const buffer = await response.arrayBuffer();
+    await Bun.write(localPath, buffer);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Find the grammars directory - prefer .vg/grammars/ for per-project storage
 function getGrammarsDir(): string {
   // Primary location: .vg/grammars/ (downloaded on init)
@@ -168,6 +217,20 @@ async function loadLanguage(langName: string): Promise<Language | null> {
 
   const grammarsDir = getGrammarsDir();
   const wasmPath = join(grammarsDir, config.wasmFile);
+
+  // If grammar doesn't exist and we haven't tried downloading it yet, try now
+  if (!existsSync(wasmPath) && !downloadAttempted.has(langName)) {
+    downloadAttempted.add(langName);
+    const downloaded = await downloadGrammarOnDemand(langName, grammarsDir);
+    if (!downloaded) {
+      return null;
+    }
+    // Re-initialize parser if we just downloaded core wasm
+    if (!parserInitialized) {
+      const initialized = await initializeParser();
+      if (!initialized) return null;
+    }
+  }
 
   if (!existsSync(wasmPath)) {
     return null;
