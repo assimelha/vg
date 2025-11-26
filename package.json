@@ -1,0 +1,28 @@
+{
+  "name": "vg",
+  "version": "0.0.1",
+  "type": "module",
+  "bin": {
+    "vg": "./dist/vg"
+  },
+  "scripts": {
+    "dev": "bun run src/index.ts",
+    "build": "bun build src/index.ts --compile --outfile dist/vg",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@lancedb/lancedb": "^0.13.0",
+    "apache-arrow": "^18.0.0",
+    "chalk": "^5.4.1",
+    "cli-progress": "^3.12.0",
+    "commander": "^13.0.0",
+    "ignore": "^6.0.2",
+    "micromatch": "^4.0.8",
+    "ora": "^8.1.1",
+    "web-tree-sitter": "^0.25.10"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.7.2"
+  }
+}
