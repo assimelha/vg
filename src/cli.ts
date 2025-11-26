@@ -104,6 +104,8 @@ program
   .option("--backend <backend>", "Backend to use (ollama|lmstudio|auto)", "auto")
   .option("--model <model>", "Embedding model to use")
   .option("--langs <languages>", `Languages for Tree-Sitter (comma-separated). Available: ${getAllAvailableLanguages().join(", ")}`)
+  .option("-i, --include <patterns>", "Only index files matching patterns (comma-separated globs)")
+  .option("-e, --exclude <patterns>", "Exclude files matching patterns (comma-separated globs)")
   .option("--no-index", "Skip initial indexing")
   .action(async (options) => {
     const cwd = process.cwd();
@@ -161,25 +163,60 @@ program
 
       spinner.succeed(`Initialized with ${detection.backend} (model: ${detection.model}, ${dimensions}d)`);
 
-      // Download Tree-Sitter grammars
-      const languages = options.langs
-        ? options.langs.split(",").map((l: string) => l.trim().toLowerCase())
-        : DEFAULT_GRAMMARS;
+      // Determine which grammars to download
+      let languages: string[];
 
-      if (!grammarsExist(cwd)) {
-        const grammarSpinner = ora(`Downloading Tree-Sitter grammars (${languages.join(", ")})...`).start();
-        try {
-          const result = await downloadGrammars(cwd, languages, (progress) => {
-            grammarSpinner.text = `Downloading grammars... ${progress.current}/${progress.total}`;
-          });
-          if (result.failed.length > 0) {
-            grammarSpinner.warn(`Downloaded ${result.downloaded} grammars (${result.failed.length} failed)`);
-          } else {
-            grammarSpinner.succeed(`Downloaded ${result.downloaded} Tree-Sitter grammars`);
+      if (options.langs) {
+        // Explicit --langs takes precedence
+        languages = options.langs.split(",").map((l: string) => l.trim().toLowerCase());
+      } else if (options.include) {
+        // Auto-detect from include patterns by scanning files
+        const { FileWalker } = await import("./indexer/walker");
+        const includePatterns = options.include.split(",").map((p: string) => p.trim());
+        const excludePatterns = options.exclude ? options.exclude.split(",").map((p: string) => p.trim()) : undefined;
+
+        const walker = new FileWalker(cwd, { include: includePatterns, exclude: excludePatterns });
+        await walker.loadGitignore();
+        await walker.loadVgignore();
+        const files = await walker.collectFiles();
+
+        // Map extensions to languages
+        const extToLang: Record<string, string> = {
+          ".ts": "typescript", ".tsx": "tsx", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
+          ".py": "python", ".rs": "rust", ".go": "go", ".ex": "elixir", ".exs": "elixir",
+          ".rb": "ruby", ".java": "java", ".kt": "kotlin", ".swift": "swift",
+          ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp",
+        };
+
+        const detectedLangs = new Set<string>();
+        for (const file of files) {
+          const ext = file.relativePath.slice(file.relativePath.lastIndexOf("."));
+          const lang = extToLang[ext];
+          if (lang && getAllAvailableLanguages().includes(lang)) {
+            detectedLangs.add(lang);
           }
-        } catch (error) {
-          grammarSpinner.warn("Failed to download grammars (will use regex chunking)");
         }
+        languages = [...detectedLangs];
+        if (languages.length === 0) {
+          languages = DEFAULT_GRAMMARS;
+        }
+      } else {
+        languages = DEFAULT_GRAMMARS;
+      }
+
+      // Download Tree-Sitter grammars
+      const grammarSpinner = ora(`Downloading Tree-Sitter grammars (${languages.join(", ")})...`).start();
+      try {
+        const result = await downloadGrammars(cwd, languages, (progress) => {
+          grammarSpinner.text = `Downloading grammars... ${progress.current}/${progress.total}`;
+        });
+        if (result.failed.length > 0) {
+          grammarSpinner.warn(`Downloaded ${result.downloaded} grammars (${result.failed.length} failed)`);
+        } else {
+          grammarSpinner.succeed(`Downloaded ${result.downloaded} Tree-Sitter grammars`);
+        }
+      } catch (error) {
+        grammarSpinner.warn("Failed to download grammars (will use regex chunking)");
       }
 
       console.log("");
@@ -205,7 +242,13 @@ program
         await store.connect();
         await store.ensureTable(dimensions);
 
-        const syncer = new IndexSyncer(store, detection.client, cwd);
+        const includePatterns = options.include ? options.include.split(",").map((p: string) => p.trim()) : undefined;
+        const excludePatterns = options.exclude ? options.exclude.split(",").map((p: string) => p.trim()) : undefined;
+
+        const syncer = new IndexSyncer(store, detection.client, cwd, {
+          include: includePatterns,
+          exclude: excludePatterns,
+        });
 
         let progressBar: cliProgress.SingleBar | null = null;
         const indexSpinner = ora("Scanning files...").start();
