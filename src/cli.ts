@@ -852,6 +852,8 @@ vg index                          # Index codebase
 vg index -f                       # Force full reindex
 vg index -i "**/*.ex,**/*.exs"    # Only specific patterns
 vg index -e "test/**,deps/**"     # Exclude patterns
+vg index --dry-run                # Preview what would be indexed
+vg index --dry-run -i "**/*.ex"   # Preview with patterns (shows needed grammars)
 \`\`\`
 
 ### Server Mode
@@ -885,10 +887,13 @@ vg config show            # Show configuration
 ## Initialization
 
 \`\`\`bash
-vg init                              # Auto-detect backend, download grammars
-vg init --langs elixir,python        # Only specific language grammars
+vg init                              # Auto-detect backend, download default grammars
+vg init -i "**/*.ex,**/*.exs"        # Auto-detect grammars from file patterns
+vg init --langs elixir,python        # Manually specify language grammars
 vg init --no-index                   # Configure without indexing
 \`\`\`
+
+When using \`-i\` patterns, vg scans matching files and downloads only the needed grammars.
 
 Available languages: typescript, tsx, javascript, python, rust, go, elixir, ruby, java, kotlin, swift, c, cpp
 ${statusInfo}`);

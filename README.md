@@ -51,15 +51,18 @@ ollama serve
 ### Initialize
 
 ```bash
-vg init                                   # Auto-detect backend, download grammars, index
+vg init                                   # Auto-detect backend, download default grammars, index
 vg init --backend ollama --model mxbai-embed-large  # Specific model
-vg init --langs typescript,python,rust    # Only download specific language grammars
+vg init -i "**/*.ex,**/*.exs"             # Auto-detect grammars from file patterns
+vg init --langs typescript,python,rust    # Manually specify language grammars
 vg init --no-index                        # Just configure, skip indexing
 ```
 
+When using `-i` (include patterns), vg automatically detects which languages are present and downloads only the needed grammars.
+
 Available languages for `--langs`: typescript, tsx, javascript, python, rust, go, elixir, ruby, java, kotlin, swift, c, cpp
 
-Default: typescript, tsx, javascript, python, rust, go
+Default (without `-i` or `--langs`): typescript, tsx, javascript, python, rust, go
 
 ### Search
 
@@ -77,7 +80,11 @@ vg "user validation" --json               # JSON output
 vg index                                  # Index current directory
 vg index --force                          # Force full reindex
 vg index -i "**/*.ts" -e "test/**"        # Include/exclude patterns
+vg index --dry-run                        # Preview what would be indexed
+vg index --dry-run -i "**/*.ex"           # Preview with patterns (shows needed grammars)
 ```
+
+The `--dry-run` flag shows files by type and which grammars need to be downloaded.
 
 ### Server Mode
 
