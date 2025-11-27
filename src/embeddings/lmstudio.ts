@@ -59,6 +59,7 @@ export class LMStudioClient {
         model: this.model,
         input: texts,
       } as LMStudioEmbedRequest),
+      signal: AbortSignal.timeout(120000), // 2 minute timeout for large batches
     });
 
     if (!response.ok) {

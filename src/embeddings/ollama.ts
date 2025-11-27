@@ -46,6 +46,7 @@ export class OllamaClient {
         model: this.model,
         input: texts,
       } as OllamaEmbedRequest),
+      signal: AbortSignal.timeout(120000), // 2 minute timeout for large batches
     });
 
     if (!response.ok) {

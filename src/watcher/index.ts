@@ -1,4 +1,4 @@
-import { watch } from "fs";
+import { watch, statSync } from "fs";
 import { relative, join } from "path";
 import ignore, { type Ignore } from "ignore";
 import { existsSync } from "fs";
@@ -132,9 +132,14 @@ export class FileWatcher {
 
       try {
         if (existsSync(fullPath)) {
-          // File was created or modified
-          await this.indexFile(fullPath, relativePath);
-          filesProcessed++;
+          // Check if it's a file (not a directory)
+          const stats = statSync(fullPath);
+          if (stats.isFile()) {
+            // File was created or modified
+            await this.indexFile(fullPath, relativePath);
+            filesProcessed++;
+          }
+          // Skip directories silently
         } else {
           // File was deleted
           await this.store.deleteByFilePath(relativePath);
